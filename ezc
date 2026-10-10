@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""ezc - compile whatever is in the current folder into a macOS .app"""
+import os, re, sys, shutil, subprocess, tempfile, plistlib, platform
+from pathlib import Path
+
+B, D, G, R, Y, X = "\033[1m", "\033[2m", "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+ARCH = {"arm64": "arm64", "x86_64": "x64"}.get(platform.machine(), "arm64")
+GUI_HINTS = re.compile(r"tkinter|PyQt|PySide|pygame|kivy|wx\b|SwiftUI|AppKit|Cocoa|SDL|GLFW|raylib|JavaFX|javax\.swing|java\.awt|NSApplication", re.I)
+
+for _d in ("/opt/homebrew/opt/openjdk/bin", os.path.expanduser("~/.cargo/bin"), "/usr/local/share/dotnet", os.path.expanduser("~/.dotnet")):
+    if os.path.isdir(_d): os.environ["PATH"] = _d + os.pathsep + os.environ["PATH"]
+
+class Fail(Exception): pass
+
+def run(cmd, cwd=None):
+    cmd = list(map(str, cmd))
+    print(f"{D}$ {' '.join(cmd)}{X}")
+    if subprocess.call(cmd, cwd=cwd) == 0: return
+    # a broken default SDK (common with mismatched Command Line Tools) -> retry with other installed SDKs
+    if os.path.basename(cmd[0]) in ("clang", "clang++", "swiftc") and "SDKROOT" not in os.environ:
+        sdks = sorted(Path("/Library/Developer/CommandLineTools/SDKs").glob("MacOSX[0-9]*.sdk"), reverse=True)
+        for sdk in sdks:
+            print(f"{Y}retrying with {sdk.name}{X}")
+            if subprocess.call(cmd, cwd=cwd, env={**os.environ, "SDKROOT": str(sdk)}, stderr=subprocess.DEVNULL) == 0:
+                return
+    raise Fail("build command failed")
+
+def files(ext, cwd=".", deep=False):
+    it = Path(cwd).rglob("*") if deep else Path(cwd).iterdir()
+    skip = {"target", "build", "node_modules", "bin", "obj", "dist", "venv", ".venv"}
+    return sorted(p for p in it if p.suffix in ext and p.is_file()
+                  and not any(part in skip or part.endswith(".app") for part in p.parts))
+
+def grep(paths, pat):
+    return [p for p in paths if re.search(pat, p.read_text(errors="ignore"))]
+
+def pick(prompt, options, labels=None):
+    labels = labels or [str(o) for o in options]
+    if len(options) == 1: return options[0]
+    print(f"\n{B}{prompt}{X}")
+    return options[menu(labels)]
+
+def menu(labels, hints=None):
+    """arrow-key menu with number fallback; returns index"""
+    hints = hints or [""] * len(labels)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        for i, l in enumerate(labels, 1): print(f"  {i}) {l} {hints[i-1]}")
+        while True:
+            s = input("> ").strip()
+            if s.isdigit() and 1 <= int(s) <= len(labels): return int(s) - 1
+    import tty, termios
+    fd = sys.stdin.fileno(); old = termios.tcgetattr(fd); cur = 0
+    def draw(first=False):
+        if not first: sys.stdout.write(f"\033[{len(labels)}A")
+        for i, l in enumerate(labels):
+            mark = f"{G}❯ {B}" if i == cur else "  "
+            sys.stdout.write(f"\033[2K{mark}{l}{X} {D}{hints[i]}{X}\n")
+        sys.stdout.flush()
+    try:
+        sys.stdout.write("\033[?25l"); draw(True); tty.setcbreak(fd)
+        while True:
+            ch = sys.stdin.read(1)
+            if ch == "\x1b":
+                seq = sys.stdin.read(2)
+                if seq == "[A": cur = (cur - 1) % len(labels)
+                elif seq == "[B": cur = (cur + 1) % len(labels)
+            elif ch in "k": cur = (cur - 1) % len(labels)
+            elif ch in "j": cur = (cur + 1) % len(labels)
+            elif ch in "\r\n": return cur
+            elif ch == "\x03": raise KeyboardInterrupt
+            elif ch.isdigit() and 1 <= int(ch) <= len(labels): return int(ch) - 1
+            draw()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old); sys.stdout.write("\033[?25h")
+
+def confirm(q, default=True):
+    s = input(f"{q} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return default if not s else s.startswith("y")
+
+# ---- builders: each returns (payload_dir, run_cmd) where run_cmd is a shell line run inside payload_dir ----
+
+def b_c(compiler, exts, extra=()):
+    def build(out, name):
+        src = files(exts)
+        if not src: raise Fail("no source files")
+        run([compiler, *extra, "-O2", "-o", out / name, *src]); return f'exec ./"{name}" "$@"'
+    return build
+
+def b_swift(out, name):
+    src = files({".swift"})
+    if not src: raise Fail("no .swift files")
+    cmd = ["swiftc", "-O", "-o", out / name, *src]
+    if len(src) == 1 and src[0].name != "main.swift": cmd.insert(1, "-parse-as-library") if "@main" in src[0].read_text() else None
+    run(cmd); return f'exec ./"{name}" "$@"'
+
+def b_rust(out, name):
+    if Path("Cargo.toml").exists():
+        run(["cargo", "build", "--release"])
+        m = re.search(r'^\s*name\s*=\s*"([^"]+)"', Path("Cargo.toml").read_text(), re.M)
+        binname = m.group(1) if m else name
+        shutil.copy(Path("target/release") / binname, out / name)
+    else:
+        rs = files({".rs"})
+        main = pick("Which file is the entry point?", grep(rs, r"fn\s+main") or rs)
+        run(["rustc", "-O", "-o", out / name, main])
+    return f'exec ./"{name}" "$@"'
+
+def b_go(out, name):
+    run(["go", "build", "-o", out / name] + ([] if Path("go.mod").exists() else [str(p) for p in files({".go"})]))
+    return f'exec ./"{name}" "$@"'
+
+def b_csharp(out, name):
+    proj = sorted(Path(".").glob("*.csproj"))
+    work = Path(tempfile.mkdtemp(prefix="ezc-cs-"))
+    if proj: src_dir = Path(".")
+    else:
+        cs = files({".cs"})
+        if not cs: raise Fail("no .cs or .csproj files")
+        for f in cs: shutil.copy(f, work / f.name)
+        (work / f"{name}.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+            '<TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>')
+        src_dir = work
+    sdk = subprocess.run(["dotnet", "--version"], capture_output=True, text=True).stdout.strip().split(".")[0]
+    if not proj and sdk.isdigit() and sdk != "8":
+        p = work / f"{name}.csproj"; p.write_text(p.read_text().replace("net8.0", f"net{sdk}.0"))
+    run(["dotnet", "publish", "-c", "Release", "-r", f"osx-{ARCH}", "--self-contained", "-p:PublishSingleFile=true", "-o", out], cwd=src_dir)
+    exe = next((p for p in out.iterdir() if p.is_file() and os.access(p, os.X_OK) and p.suffix == ""), None)
+    if not exe: raise Fail("dotnet produced no executable")
+    return f'exec ./"{exe.name}" "$@"'
+
+def b_java(out, name):
+    src = files({".java"}, deep=True)
+    if not src: raise Fail("no .java files")
+    mains = grep(src, r"static\s+void\s+main")
+    if not mains: raise Fail("no class with main() found")
+    main = pick("Which class has the entry point?", mains)
+    cls = (re.search(r"^\s*package\s+([\w.]+)", main.read_text(), re.M) or [None, ""])[1]
+    cls = (cls + "." if cls else "") + main.stem
+    cls_dir = Path(tempfile.mkdtemp(prefix="ezc-java-"))
+    run(["javac", "-d", cls_dir, *src])
+    run(["jar", "--create", "--file", out / f"{name}.jar", "--main-class", cls, "-C", cls_dir, "."])
+    return f'export PATH="/opt/homebrew/opt/openjdk/bin:$PATH"; exec java -jar "{name}.jar" "$@"'
+
+def b_python(out, name):
+    py = files({".py"})
+    if not py: raise Fail("no .py files")
+    main = pick("Which file is the entry point?", [p for p in py if p.name in ("main.py", "app.py")] or py)
+    tmp = Path(tempfile.mkdtemp(prefix="ezc-py-"))
+    run([sys.executable if shutil.which("pyinstaller") is None else "pyinstaller"] +
+        ([] if shutil.which("pyinstaller") else ["-m", "PyInstaller"]) +
+        ["--onefile", "--noconfirm", "--clean", "--name", name, "--distpath", out, "--workpath", tmp / "w", "--specpath", tmp, main])
+    return f'exec ./"{name}" "$@"'
+
+def b_node(out, name):
+    js = files({".js", ".mjs"})
+    if not js: raise Fail("no .js files")
+    main = pick("Which file is the entry point?", [p for p in js if p.stem in ("index", "main", "app")] or js)
+    for f in Path(".").iterdir():
+        if f.name.endswith(".app") or f.name == "node_modules" and False: continue
+        if f.is_dir(): shutil.copytree(f, out / f.name, ignore=shutil.ignore_patterns("*.app", ".git"), dirs_exist_ok=True)
+        else: shutil.copy(f, out / f.name)
+    return f'exec node "{main.name}" "$@"'
+
+LANGS = [  # name, tool, marker extensions, builder, install hint, src-ext for GUI sniffing
+    ("Python",      "pyinstaller", {".py"},          b_python, "pip install pyinstaller"),
+    ("C++",         "clang++",     {".cpp", ".cc", ".cxx"}, b_c("clang++", {".cpp", ".cc", ".cxx"}, ["-std=c++20"]), "xcode-select --install"),
+    ("C",           "clang",       {".c"},           b_c("clang", {".c"}), "xcode-select --install"),
+    ("Objective-C", "clang",       {".m", ".mm"},    b_c("clang", {".m", ".mm"}, ["-fobjc-arc", "-framework", "Foundation", "-framework", "AppKit"]), "xcode-select --install"),
+    ("Swift",       "swiftc",      {".swift"},       b_swift, "xcode-select --install"),
+    ("Rust",        "rustc",       {".rs"},          b_rust, "brew install rust"),
+    ("C#",          "dotnet",      {".cs"},          b_csharp, "brew install --cask dotnet-sdk"),
+    ("Go",          "go",          {".go"},          b_go, "brew install go"),
+    ("Java",        "javac",       {".java"},        b_java, "brew install openjdk"),
+    ("JavaScript",  "node",        {".js", ".mjs"},  b_node, "brew install node"),
+]
+
+def has_tool(tool):
+    if tool == "pyinstaller":
+        return bool(shutil.which(tool)) or subprocess.run([sys.executable, "-c", "import PyInstaller"], capture_output=True).returncode == 0
+    if tool in ("swiftc", "clang", "clang++", "javac"):  # macOS stubs exist even w/o toolchain
+        return shutil.which(tool) is not None and subprocess.run([tool, "--version"] if tool != "javac" else ["javac", "-version"], capture_output=True).returncode == 0
+    return shutil.which(tool) is not None
+
+def find_file(ans, cwd):
+    """bare name -> this folder; anything with a slash is checked as the exact route (~, absolute, or relative to this folder)"""
+    p = Path(ans).expanduser()
+    c = p if p.is_absolute() else cwd / p
+    return c if c.is_file() else None
+
+def make_icns(src, dest):
+    """png/jpg/etc -> .icns via sips + iconutil"""
+    src = Path(src).expanduser()
+    if not src.is_file(): raise Fail(f"icon not found: {src}")
+    if src.suffix.lower() == ".icns": shutil.copy(src, dest); return
+    iconset = Path(tempfile.mkdtemp(prefix="ezc-icon-")) / "i.iconset"; iconset.mkdir()
+    for sz in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            px = sz * scale
+            out = iconset / f"icon_{sz}x{sz}{'@2x' if scale == 2 else ''}.png"
+            if subprocess.call(["sips", "-s", "format", "png", "-z", str(px), str(px), str(src), "--out", str(out)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) != 0:
+                raise Fail("could not read icon image (use png/jpg/icns)")
+    if subprocess.call(["iconutil", "-c", "icns", str(iconset), "-o", str(dest)]) != 0: raise Fail("iconutil failed")
+
+def make_app(name, payload, cmd, terminal, dest, icon=None):
+    app = dest / f"{name}.app"
+    if app.exists(): shutil.rmtree(app)
+    mac, res = app / "Contents/MacOS", app / "Contents/Resources"
+    mac.mkdir(parents=True); res.mkdir(parents=True)
+    for f in payload.iterdir():
+        (shutil.copytree if f.is_dir() else shutil.copy2)(f, res / f.name)
+    body = f'cd "$(dirname "$0")"\n{cmd}\n'
+    (res / "run").write_text("#!/bin/bash\n" + body)
+    if terminal:
+        (res / "run.command").write_text('#!/bin/bash\ncd "$(dirname "$0")"\n' + cmd.replace("exec ", "", 1) + '\nstatus=$?\necho; echo "[ezc: process exited with status $status]"\n'.replace("$status", "$status"))
+        launcher = '#!/bin/bash\nopen -a Terminal "$(dirname "$0")/../Resources/run.command"\n'
+    else:
+        launcher = '#!/bin/bash\nexec "$(dirname "$0")/../Resources/run" "$@"\n'
+    (mac / name).write_text(launcher)
+    for f in (mac / name, res / "run", res / "run.command"):
+        if f.exists(): f.chmod(0o755)
+    if icon: make_icns(icon, res / "AppIcon.icns")
+    with open(app / "Contents/Info.plist", "wb") as fh:
+        plistlib.dump({**({"CFBundleIconFile": "AppIcon"} if icon else {}), "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleExecutable": name,
+                       "CFBundleIdentifier": "ezc." + re.sub(r"[^A-Za-z0-9.-]", "-", name).lower(),
+                       "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
+                       "LSMinimumSystemVersion": "11.0", "NSHighResolutionCapable": True}, fh)
+    subprocess.call(["xattr", "-cr", str(app)]); 
+    subprocess.call(["codesign", "--force", "--deep", "-s", "-", str(app)], stderr=subprocess.DEVNULL)
+    return app
+
+def main():
+    if platform.system() != "Darwin": sys.exit("ezc builds macOS .app bundles, so it needs macOS.")
+    cwd = Path.cwd()
+    print(f"{B}ezc{X} {D}— compile anything into a .app{X}\n{D}folder: {cwd}{X}")
+    found = []
+    for lang in LANGS:
+        found.append(bool(files(lang[2], deep=lang[0] in ("Java",))) or (lang[0] == "Rust" and Path("Cargo.toml").exists())
+                     or (lang[0] == "C#" and any(Path(".").glob("*.csproj"))))
+    order = sorted(range(len(LANGS)), key=lambda i: not found[i])
+    labels = [LANGS[i][0] for i in order]
+    hints = [("● files found" if found[i] else "") + ("" if has_tool(LANGS[i][1]) else f"{R} (missing: {LANGS[i][4]}){X}") for i in order]
+    print(f"\n{B}Which language do you want to compile?{X}  {D}(↑/↓ + enter){X}")
+    name_l, tool, exts, builder, hint = LANGS[order[menu(labels, hints)]]
+    if not has_tool(tool): sys.exit(f"{R}{name_l} toolchain not installed.{X} Try: {hint}")
+
+    default_name = cwd.name.replace(" ", "")
+    name = input(f"\nApp name [{default_name}]: ").strip() or default_name
+    name = re.sub(r"[/:]", "-", name)
+    sniff = " ".join(p.read_text(errors="ignore") for p in files(exts | {".plist"}, deep=True)[:50]) if name_l != "Rust" else ""
+    gui = bool(GUI_HINTS.search(sniff))
+    terminal = not confirm("Is this a GUI app (no Terminal window)?", default=gui)
+
+    guess = next((str(p) for n in ("icon", "AppIcon", "logo") for e in (".icns", ".png", ".jpg", ".jpeg")
+                  for p in [cwd / (n + e)] if p.exists()), "")
+    icon = None
+    while True:
+        ans = input(f"Icon: file name in this folder, or a path like ~/dir/icon.icns ('none' to skip) [{guess or 'none'}]: ").strip().strip("'\"").replace("\\ ", " ")
+        if ans.lower() == "none" or not (ans or guess): break
+        icon = find_file(ans or guess, cwd)
+        if icon: print(f"{D}using {icon}{X}"); break
+        print(f"{R}no file at '{ans or guess}'{X} — use a file name from this folder, or a full path like ~/icons/icon.icns")
+
+    out = Path(tempfile.mkdtemp(prefix="ezc-build-"))
+    try:
+        print(f"\n{B}Building {name_l}…{X}")
+        cmd = builder(out, name)
+        app = make_app(name, out, cmd, terminal, cwd, icon)
+    except Fail as e:
+        sys.exit(f"\n{R}✗ {e}{X}")
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+    print(f"\n{G}✓ Built {app}{X}\n  open with:  open '{app.name}'")
+
+if __name__ == "__main__":
+    try: main()
+    except (KeyboardInterrupt, EOFError): print(); sys.exit(130)
