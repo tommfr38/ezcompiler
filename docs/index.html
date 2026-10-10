@@ -1,82 +1,280 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ezc - EZcompiler</title>
-<meta name="description" content="Turn any folder of source code into a double-clickable macOS .app with one command.">
-<style>
-:root{--bg:#fff;--fg:#1d1d1f;--muted:#6e6e73;--card:#f5f5f7;--line:#e2e2e7;--accent:#0a64d8}
-@media (prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f2f2f4;--muted:#9b9ba3;--card:#1c1c1f;--line:#2e2e33;--accent:#5aa2ff}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-main,footer{max-width:680px;margin:0 auto;padding:0 16px}
-header{padding:64px 0 24px}
-h1{font-size:3rem;margin:0;letter-spacing:-.02em}
-h2{font-size:1.2rem;margin:40px 0 12px}
-p{margin:0 0 12px}
-.lead{font-size:1.2rem;color:var(--muted)}
-.install{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 10px 10px 16px;margin-top:24px}
-code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.install code{flex:1;overflow-x:auto;white-space:nowrap;font-size:.9rem}
-button{font:inherit;font-size:.9rem;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
-ol,ul{padding-left:1.3rem;margin:0}
-li{margin-bottom:6px}
-.langs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.langs li{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:2px 14px;margin:0;font-size:.95rem}
-.small{color:var(--muted);font-size:.95rem}
-footer{padding:40px 16px 48px;color:var(--muted);font-size:.9rem}
-a{color:var(--accent)}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ezc - compile any folder of code into a Mac .app</title>
+  <meta name="description" content="ezc is a terminal tool for macOS. cd into a folder of source code, run ezc, pick a language, and get a double-clickable .app. Python, C, C++, Objective-C, Swift, Rust, C#, Go, Java and JavaScript.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f0f8f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a1310" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ezc - compile any folder of code into a Mac .app">
+  <meta property="og:description" content="cd into a folder, run ezc, pick a language, get a .app.">
+  <meta property="og:url" content="https://tommfr38.com/ezcompiler/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1511'/%3E%3Cpath d='M8 10l7 6-7 6' fill='none' stroke='%236ee7b7' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='17' y='20' width='8' height='3' rx='1.5' fill='%23e6f4ec'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<main>
-<header>
-<h1>ezc</h1>
-<p class="lead">Turn any folder of source code into a double-clickable macOS app, with one command.</p>
-<div class="install">
-<code id="cmd">curl -fsSL https://tommfr38.com/ezcompiler/install.sh | bash</code>
-<button id="copy" type="button">Copy</button>
-</div>
-</header>
+  <a class="skip" href="#main">Skip to content</a>
 
-<section>
-<h2>How it works</h2>
-<ol>
-<li><code>cd</code> into a folder with your source code.</li>
-<li>Run <code>ezc</code>. Pick a language from the menu, name your app, say whether it is a GUI app, and optionally choose an icon (a file name in the folder, or a path like <code>~/dir/icon.icns</code>).</li>
-<li>Open the resulting <code>.app</code>. It is ad-hoc code-signed.</li>
-</ol>
-</section>
+  <header class="site-header">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="ezc, back to top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" class="bm-bg"/>
+          <path d="M8 10l7 6-7 6" fill="none" class="bm-chev" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="17" y="20" width="8" height="3" rx="1.5" class="bm-bar"/>
+        </svg>
+        <span>ezc</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav">
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#languages">Languages</a></li>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="https://github.com/tommfr38/ezcompiler" class="nav-gh">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
 
-<section>
-<h2>Supported languages</h2>
-<ul class="langs">
-<li>Python</li><li>C</li><li>C++</li><li>Objective-C</li><li>Swift</li><li>Rust</li><li>C#</li><li>Go</li><li>Java</li><li>JavaScript</li>
-</ul>
-<p class="small" style="margin-top:12px">Python apps are built with PyInstaller. If a toolchain is missing, ezc flags it and shows the install command.</p>
-</section>
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <figure class="hero-art">
+          <svg viewBox="0 0 440 300" role="img" aria-labelledby="art-title art-desc">
+            <title id="art-title">ezc turns a folder of source code into a .app</title>
+            <desc id="art-desc">A folder of source files goes into ezc, which compiles it with the right toolchain and wraps the result as a double-clickable .app bundle.</desc>
 
-<section>
-<h2>Notes</h2>
-<ul>
-<li>macOS only. Tested on Apple Silicon.</li>
-<li>Console apps open in Terminal when launched; GUI apps launch directly.</li>
-<li>Java and JavaScript apps need <code>java</code> or <code>node</code> installed on the machine that runs them.</li>
-<li>Apps are ad-hoc signed, not notarized.</li>
-</ul>
-</section>
-</main>
-<footer>
-<a href="https://github.com/tommfr38/ezcompiler">GitHub</a>
-</footer>
-<script>
-document.getElementById('copy').addEventListener('click',function(){
-var b=this,t=document.getElementById('cmd').textContent;
-function done(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)}
-if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done,function(){})}
-else{var r=document.createRange();r.selectNodeContents(document.getElementById('cmd'));var s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');done()}catch(e){}}
-});
-</script>
+            <g transform="translate(8 92)">
+              <rect class="a-card" x="0" y="0" width="108" height="116" rx="12"/>
+              <rect class="a-line" x="14" y="18" width="50" height="7" rx="3.5"/>
+              <rect class="a-line" x="14" y="34" width="78" height="7" rx="3.5"/>
+              <rect class="a-line" x="14" y="50" width="42" height="7" rx="3.5"/>
+              <rect class="a-line" x="14" y="66" width="66" height="7" rx="3.5"/>
+              <text class="a-ext" x="54" y="102" text-anchor="middle">source/</text>
+            </g>
+
+            <path class="a-flow" d="M116 150 H158"/>
+            <g transform="translate(158 118)">
+              <rect class="a-pill" x="0" y="0" width="92" height="64" rx="12"/>
+              <text class="a-pill-t" x="46" y="28" text-anchor="middle">ezc</text>
+              <text class="a-pill-s" x="46" y="46" text-anchor="middle">compile + wrap</text>
+            </g>
+            <path class="a-flow" d="M250 150 H290"/>
+
+            <g transform="translate(290 92)">
+              <rect class="a-app" x="0" y="0" width="142" height="116" rx="22"/>
+              <text class="a-app-t" x="71" y="56" text-anchor="middle">MyApp.app</text>
+              <text class="a-app-s" x="71" y="78" text-anchor="middle">double-click it</text>
+            </g>
+
+            <text class="a-cap" x="62" y="236" text-anchor="middle">your folder</text>
+            <text class="a-cap" x="361" y="236" text-anchor="middle">your app</text>
+          </svg>
+        </figure>
+
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span> macOS &middot; 10 languages</p>
+          <h1>Turn any folder of code into a <span class="hl">.app</span>. One command.</h1>
+          <p class="lede">
+            <code>cd</code> into a folder of source code and run <code>ezc</code>.
+            Pick a language from the menu, name your app, and it builds a double-clickable
+            <code>.app</code> right there in the folder. No project setup, no build flags to remember.
+          </p>
+
+          <div class="install" role="group" aria-label="Install command">
+            <span class="prompt" aria-hidden="true">$</span>
+            <code id="install-cmd">curl -fsSL https://tommfr38.com/ezcompiler/install.sh | bash</code>
+            <button type="button" class="copy" id="copy-btn" data-target="install-cmd">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <span class="copy-label">Copy</span>
+            </button>
+          </div>
+          <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
+
+          <p class="fineprint">
+            Needs macOS and <code>python3</code>. You also need the toolchain for the language you pick;
+            <code>ezc</code> flags any that are missing and shows the install command.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="sec-no" aria-hidden="true">01</p>
+          <div>
+            <h2 id="demo-title">What it looks like</h2>
+            <p class="sec-sub">Languages with source files in the folder are listed first. Arrow keys and enter, or type a number. Then three quick questions and it builds.</p>
+          </div>
+        </header>
+
+        <div class="term" id="term">
+          <div class="term-top">
+            <span class="tl" aria-hidden="true"></span><span class="tl" aria-hidden="true"></span><span class="tl" aria-hidden="true"></span>
+            <span class="term-title">~/projects/notes &mdash; zsh</span>
+            <button type="button" class="replay" id="replay" hidden>Replay</button>
+          </div>
+<pre class="term-body" id="term-body" aria-label="Example terminal session, illustrative"><span class="ln"><span class="c-ps">~/projects/notes $</span> <span class="c-cmd">ezc</span></span>
+<span class="ln"><b>ezc</b> <span class="c-dim">&mdash; compile anything into a .app</span></span>
+<span class="ln">&nbsp;</span>
+<span class="ln"><b>Which language do you want to compile?</b>  <span class="c-dim">(&uarr;/&darr; + enter)</span></span>
+<span class="ln"><span class="c-sel">&#10095; Swift</span> <span class="c-dim">&#9679; files found</span></span>
+<span class="ln">  Python</span>
+<span class="ln">  C++</span>
+<span class="ln">  <span class="c-dim">&hellip;</span></span>
+<span class="ln">&nbsp;</span>
+<span class="ln">App name [notes]: <span class="c-cmd">Notes</span></span>
+<span class="ln">Is this a GUI app (no Terminal window)? [Y/n] <span class="c-cmd">y</span></span>
+<span class="ln">Icon: file name in this folder, or a path like ~/dir/icon.icns ('none' to skip) [none]: <span class="c-cmd">icon.png</span></span>
+<span class="ln">&nbsp;</span>
+<span class="ln"><b>Building Swift&hellip;</b></span>
+<span class="ln"><span class="c-dim">$ swiftc -O -o /var/folders/&hellip;/Notes main.swift</span></span>
+<span class="ln">&nbsp;</span>
+<span class="ln"><span class="c-ok">&#10003; Built ~/projects/notes/Notes.app</span></span>
+<span class="ln">  open with:  <span class="c-cmd">open 'Notes.app'</span></span></pre>
+          <p class="term-note">Illustrative session. The prompts and messages follow the real CLI; the menu is shortened and the build path is abbreviated.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="languages" aria-labelledby="lang-title">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="sec-no" aria-hidden="true">02</p>
+          <div>
+            <h2 id="lang-title">Ten languages, one flow</h2>
+            <p class="sec-sub">ezc doesn't reinvent compilers. It runs the real toolchain for your language, then wraps the result in a signed <code>.app</code> bundle.</p>
+          </div>
+        </header>
+
+        <ul class="lang-grid">
+          <li class="lang"><h3>Python <span class="via">PyInstaller</span></h3><p>Bundles your script and the Python runtime into one executable. Pick the entry file if there are several.</p></li>
+          <li class="lang"><h3>C <span class="via">clang</span></h3><p>Compiles every <code>.c</code> file in the folder together.</p></li>
+          <li class="lang"><h3>C++ <span class="via">clang++</span></h3><p>Compiles every <code>.cpp</code> / <code>.cc</code> file together as C++20.</p></li>
+          <li class="lang"><h3>Objective-C <span class="via">clang</span></h3><p>Links Foundation and AppKit with ARC enabled.</p></li>
+          <li class="lang"><h3>Swift <span class="via">swiftc</span></h3><p>Compiles all <code>.swift</code> files in the folder. Handy for AppKit GUI apps.</p></li>
+          <li class="lang"><h3>Rust <span class="via">cargo / rustc</span></h3><p>Uses <code>cargo build --release</code> for Cargo projects, or <code>rustc</code> for a single file.</p></li>
+          <li class="lang"><h3>C# <span class="via">dotnet</span></h3><p>Self-contained single-file publish for your Mac's architecture. Works with a <code>.csproj</code> or loose <code>.cs</code> files.</p></li>
+          <li class="lang"><h3>Go <span class="via">go build</span></h3><p>Builds the module, or the loose <code>.go</code> files.</p></li>
+          <li class="lang ride"><h3>Java <span class="via">javac + jar</span></h3><p>Packages a runnable jar. The app launches it with <code>java</code>, so <span class="badge">needs Java installed</span> on the Mac that runs it.</p></li>
+          <li class="lang ride"><h3>JavaScript <span class="via">Node</span></h3><p>Copies your files into the app and runs them with <code>node</code>, so <span class="badge">needs Node installed</span> on the Mac that runs it.</p></li>
+        </ul>
+
+        <ul class="caveats">
+          <li><strong>Missing toolchains are flagged.</strong> In the menu, a language whose compiler isn't installed is marked with the install command (for example <code>brew install go</code>).</li>
+          <li><strong>Broken SDK? It retries.</strong> If your default Command Line Tools SDK fails to link, ezc retries clang and swiftc with the other installed SDKs.</li>
+          <li><strong>Custom icons.</strong> Give it a png, jpg or icns. It converts it to an app icon for you.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="band-title">
+      <div class="wrap band-in">
+        <h2 id="band-title" class="band-h">Good to know</h2>
+        <p>
+          Apps are <strong>ad-hoc signed, not notarized</strong>, so another Mac may warn about an unidentified developer.
+          Console apps open in a Terminal window when double-clicked; GUI apps launch directly.
+          It's macOS only, and it has been tested on Apple Silicon. Every language build above was run from the command line;
+          double-click launching hasn't been tested across every language.
+        </p>
+      </div>
+    </section>
+
+    <section class="section alt" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="sec-no" aria-hidden="true">03</p>
+          <div>
+            <h2 id="how-title">How it works</h2>
+            <p class="sec-sub">Three steps. No config files, no account.</p>
+          </div>
+        </header>
+
+        <ol class="steps">
+          <li class="step">
+            <span class="step-n" aria-hidden="true">1</span>
+            <h3>Install</h3>
+            <p>Run the one-line installer. It puts <code>ezc</code> in the first writable folder on your PATH.</p>
+            <code class="step-code">curl -fsSL https://tommfr38.com/ezcompiler/install.sh | bash</code>
+          </li>
+          <li class="step">
+            <span class="step-n" aria-hidden="true">2</span>
+            <h3>Run it in your code folder</h3>
+            <p>Any folder with source files. Pick a language, name the app, say if it's a GUI app, optionally add an icon.</p>
+            <code class="step-code">cd ~/projects/notes &amp;&amp; ezc</code>
+          </li>
+          <li class="step">
+            <span class="step-n" aria-hidden="true">3</span>
+            <h3>Open your app</h3>
+            <p>A <code>.app</code> appears in the same folder, ready to double-click or drag to Applications.</p>
+            <code class="step-code">open Notes.app</code>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="wrap narrow">
+        <header class="sec-head">
+          <p class="sec-no" aria-hidden="true">04</p>
+          <div><h2 id="faq-title">FAQ</h2></div>
+        </header>
+
+        <div class="faq">
+          <details>
+            <summary>Does it install compilers for me?</summary>
+            <p>No. It uses the toolchain already on your Mac, and tells you which ones are missing along with the command to install them. Its own installer only needs <code>python3</code>.</p>
+          </details>
+          <details>
+            <summary>Why do the Java and JavaScript apps need Java or Node?</summary>
+            <p>Those apps are launchers: they run your jar with <code>java</code> or your script with <code>node</code>. They don't bundle a runtime, so the Mac running them needs it installed.</p>
+          </details>
+          <details>
+            <summary>Can I send the app to someone else?</summary>
+            <p>You can, but it's ad-hoc signed and not notarized, so macOS may block it until they allow it in System Settings. Compiled apps are built for your Mac's architecture.</p>
+          </details>
+          <details>
+            <summary>What does the GUI question do?</summary>
+            <p>If you say it's not a GUI app, double-clicking opens a Terminal window and runs it there so you can see its output. If it is a GUI app, it launches directly with no Terminal. ezc guesses the answer from your source (for example SwiftUI, AppKit or tkinter) and pre-selects it.</p>
+          </details>
+          <details>
+            <summary>How do I pick an icon?</summary>
+            <p>Type a file name from the current folder, or a full path like <code>~/icons/icon.icns</code>. A bare <code>icon.png</code>, <code>icon.icns</code> or <code>logo.png</code> in the folder is picked up by default. If the path doesn't exist, ezc asks again before building.</p>
+          </details>
+          <details>
+            <summary>How do I update or remove it?</summary>
+            <p>Update by running the install command again. To remove it, delete the <code>ezc</code> file from the folder it was installed to, usually <code>/opt/homebrew/bin</code> or <code>~/.local/bin</code>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap foot">
+      <div>
+        <a class="brand" href="#top" aria-label="Back to top">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <rect width="32" height="32" rx="7" class="bm-bg"/>
+            <path d="M8 10l7 6-7 6" fill="none" class="bm-chev" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="17" y="20" width="8" height="3" rx="1.5" class="bm-bar"/>
+          </svg>
+          <span>ezc</span>
+        </a>
+        <p class="foot-note">Compiles folders of source code into macOS apps using the toolchains you already have. Not affiliated with Apple, Microsoft, Oracle or the other projects named here. This site collects no data.</p>
+      </div>
+      <ul class="foot-links">
+        <li><a href="https://github.com/tommfr38/ezcompiler">GitHub</a></li>
+        <li><a href="https://github.com/tommfr38/ezcompiler/issues">Issues</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script src="script.js" defer></script>
 </body>
 </html>
